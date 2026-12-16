@@ -103,6 +103,7 @@ async function main() {
     assert.strictEqual(ocadoEditStatus('EDITABLE'), 'editable');
     assert.strictEqual(ocadoEditStatus('EDIT_EXPIRED'), 'expired');
     assert.strictEqual(ocadoEditStatus('NOT_EDITABLE'), 'not_editable');
+    assert.strictEqual(ocadoEditStatus('UNDER_EDIT'), 'editing');
     assert.strictEqual(ocadoEditStatus('IN_EDIT'), 'editing');
     assert.strictEqual(ocadoEditStatus('SOMETHING_NEW'), 'unknown');
     assert.strictEqual(ocadoEditStatus(undefined), undefined);
