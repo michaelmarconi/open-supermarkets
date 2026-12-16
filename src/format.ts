@@ -87,3 +87,19 @@ export function cheapest<T extends Priced>(products: T[]): T | undefined {
   const priced = dealCandidates(products);
   return priced.length ? [...priced].sort(byPrice)[0] : undefined;
 }
+
+/**
+ * One line on whether an order can still be changed, for people and agents.
+ * `editing` is called out loudly: while an order is open for changes, basket
+ * writes can change that order.
+ */
+export function describeEdit(order: { edit_status?: string; edit_until?: string }): string {
+  const until = order.edit_until ? ` until ${order.edit_until}` : '';
+  switch (order.edit_status) {
+    case 'editable': return `can be changed${until}`;
+    case 'editing': return `BEING CHANGED NOW${until}: basket changes may change this order`;
+    case 'expired': return 'too late to change';
+    case 'not_editable': return 'cannot be changed';
+    default: return 'unknown';
+  }
+}

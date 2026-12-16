@@ -23,7 +23,7 @@ import {
 } from './providers/registry.js';
 import { TOOL_ROUTES, eligibleProviders } from './mcp-routes.js';
 import type { FullGroceryProvider } from './providers/types.js';
-import { money, stockLabel, cheapest } from './format.js';
+import { money, stockLabel, cheapest, describeEdit } from './format.js';
 import { explain } from './errors.js';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -691,7 +691,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     if (name === 'grocery_orders') {
       const { limit = 10 } = args as { limit?: number };
       const provider = await getProvider();
-      const orders = await provider.getOrders();
+      const orders = await provider.getOrders(limit);
 
       if (orders.length === 0) {
         return textResult(`No orders found at ${providerName}.`);
@@ -702,7 +702,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const delivery = order.delivery_slot
           ? `\n   Delivery: ${order.delivery_slot.date} ${order.delivery_slot.start_time}-${order.delivery_slot.end_time}`
           : '';
-        return `${i + 1}. Order #${order.order_id}\n   Total: ${money(order.total)} | Status: ${order.status}${delivery}`;
+        const count = order.item_count !== undefined ? ` | Items: ${order.item_count}` : '';
+        const edit = order.edit_status ? `\n   Changes: ${describeEdit(order)}` : '';
+        return `${i + 1}. Order #${order.order_id}\n   Total: ${money(order.total)} | Status: ${order.status}${count}${delivery}${edit}`;
       }).join('\n\n');
 
       return textResult(
