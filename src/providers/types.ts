@@ -109,6 +109,16 @@ export interface Order {
   total: number;
   delivery_slot?: DeliverySlot;
   items: BasketItem[];
+  /** Number of items in the order, when the retailer reports it without listing them. */
+  item_count?: number;
+  /**
+   * Whether the order can still be changed. `editing` means the order is open for
+   * changes right now, so basket writes may change it. Absent when the retailer
+   * doesn't say.
+   */
+  edit_status?: 'editable' | 'editing' | 'expired' | 'not_editable' | 'unknown';
+  /** Last moment the order can be changed (ISO 8601), when known. */
+  edit_until?: string;
 }
 
 export interface SearchOptions {
@@ -231,7 +241,7 @@ export interface GroceryProvider {
   checkout?(dryRun?: boolean): Promise<Order>;
 
   // ── orders ───────────────────────────────────────────────────────────
-  getOrders?(): Promise<Order[]>;
+  getOrders?(limit?: number): Promise<Order[]>;
 }
 
 /**

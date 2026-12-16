@@ -584,58 +584,24 @@ export class OcadoProvider implements GroceryProvider {
   }
 
   // Ocado retired GraphQL completedOrders. List + detail are both REST v6.
-  async getOrders(): Promise<Order[]> {
+  // The list is newest delivery first, so upcoming orders come first; only the
+  // first `limit` orders get the per-order detail call.
+  async getOrders(limit = 10): Promise<Order[]> {
     const res = await this.client.get('/api/order/v6/orders');
     const entities = res.data?.entities?.order ?? {};
-    const ids: string[] = Array.isArray(res.data?.result)
+    const ids: string[] = (Array.isArray(res.data?.result)
       ? res.data.result.map((id: any) => String(id))
-      : Object.keys(entities);
+      : Object.keys(entities)
+    ).slice(0, Math.max(1, limit));
 
     return Promise.all(ids.map(async (orderId) => {
       const node = entities[orderId] ?? { orderId };
-      let items: BasketItem[] = [];
-      let dates = node.dates;
-      let status = node.status ?? '';
-      let total =
-        num(node?.orderTotals?.totalPrice?.amount) ??
-        num(node?.orderTotals?.finalPrice?.amount) ??
-        0;
+      let detail: any;
       try {
-        const detail = await this.client.get(`/api/order/v6/orders/${orderId}`);
-        const order = detail.data?.entities?.order?.[orderId];
-        if (order) {
-          dates = order.dates ?? dates;
-          status = order.status ?? status;
-          total =
-            num(order?.orderTotals?.totalPrice?.amount) ??
-            num(order?.orderTotals?.finalPrice?.amount) ??
-            total;
-          items = (order?.groupedProducts?.products ?? []).map((p: any) => ({
-            item_id: p.productId,
-            product_uid: p.productId,
-            name: p.name,
-            quantity: p.quantity ?? 0,
-            unit_price: num(p?.prices?.pricePerItem?.amount) ?? num(p?.prices?.offered?.amount) ?? 0,
-            total_price: num(p?.prices?.offered?.amount) ?? num(p?.prices?.retail?.amount) ?? 0,
-          }));
-        }
+        const d = await this.client.get(`/api/order/v6/orders/${orderId}`);
+        detail = d.data?.entities?.order?.[orderId];
       } catch { /* detail fetch best-effort */ }
-      const start = dates?.deliveryStartDate ?? '';
-      const end = dates?.deliveryEndDate ?? '';
-      return {
-        order_id: orderId,
-        status,
-        total,
-        delivery_slot: start || end ? {
-          slot_id: node.slotId ?? '',
-          start_time: start,
-          end_time: end,
-          date: String(start || end).slice(0, 10),
-          price: 0,
-          available: false,
-        } : undefined,
-        items,
-      };
+      return normaliseOrder(orderId, node, detail);
     }));
   }
 
@@ -691,4 +657,60 @@ export function importSession(filePath: string): void {
 
   OcadoProvider.saveSession(cookies);
   console.log(`✅ Imported ${cookies.length} cookies to ${SESSION_FILE}`);
+}
+
+/**
+ * Ocado's `editStatus` mapped to the shared `edit_status`. Seen live:
+ * EDITABLE, EDIT_EXPIRED, NOT_EDITABLE. The value for an order that is open
+ * for changes right now has not been captured yet, so anything that names an
+ * edit in progress is read as `editing`, and anything else unknown as `unknown`.
+ */
+export function ocadoEditStatus(raw: unknown): Order['edit_status'] {
+  const s = String(raw ?? '').toUpperCase();
+  if (!s) return undefined;
+  if (s === 'EDITABLE') return 'editable';
+  if (s === 'EDIT_EXPIRED') return 'expired';
+  if (s === 'NOT_EDITABLE') return 'not_editable';
+  if (/IN_EDIT|EDITING|IN_PROGRESS|AMEND/.test(s)) return 'editing';
+  return 'unknown';
+}
+
+/** One order from the v6 list entry and, when fetched, its detail entry. */
+export function normaliseOrder(orderId: string, node: any, detail?: any): Order {
+  const o = detail ?? node ?? {};
+  const dates = o.dates ?? node?.dates;
+  const total =
+    num(o?.orderTotals?.totalPrice?.amount) ??
+    num(o?.orderTotals?.finalPrice?.amount) ??
+    num(node?.orderTotals?.totalPrice?.amount) ??
+    0;
+  const items: BasketItem[] = (detail?.groupedProducts?.products ?? []).map((p: any) => ({
+    item_id: p.productId,
+    product_uid: p.productId,
+    name: p.name,
+    quantity: p.quantity ?? 0,
+    unit_price: num(p?.prices?.pricePerItem?.amount) ?? num(p?.prices?.offered?.amount) ?? 0,
+    total_price: num(p?.prices?.offered?.amount) ?? num(p?.prices?.retail?.amount) ?? 0,
+  }));
+  const start = dates?.deliveryStartDate ?? '';
+  const end = dates?.deliveryEndDate ?? '';
+  const edit_status = ocadoEditStatus(o.editStatus ?? node?.editStatus);
+  const until = dates?.confirmOrderChangesBy ?? dates?.deliveryLatestUpdateTime;
+  return {
+    order_id: orderId,
+    status: o.status ?? node?.status ?? '',
+    total,
+    delivery_slot: start || end ? {
+      slot_id: o.slotId ?? node?.slotId ?? '',
+      start_time: start,
+      end_time: end,
+      date: String(start || end).slice(0, 10),
+      price: 0,
+      available: false,
+    } : undefined,
+    items,
+    ...(typeof (o.totalItems ?? node?.totalItems) === 'number' ? { item_count: o.totalItems ?? node.totalItems } : {}),
+    ...(edit_status ? { edit_status } : {}),
+    ...(until && (edit_status === 'editable' || edit_status === 'editing') ? { edit_until: until } : {}),
+  };
 }
