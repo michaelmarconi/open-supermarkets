@@ -661,9 +661,9 @@ export function importSession(filePath: string): void {
 
 /**
  * Ocado's `editStatus` mapped to the shared `edit_status`. Seen live:
- * EDITABLE, EDIT_EXPIRED, NOT_EDITABLE. The value for an order that is open
- * for changes right now has not been captured yet, so anything that names an
- * edit in progress is read as `editing`, and anything else unknown as `unknown`.
+ * EDITABLE, EDIT_EXPIRED, NOT_EDITABLE, and UNDER_EDIT while the order is open
+ * for changes (then the active cart is that order). Anything else that names
+ * an edit in progress is read as `editing`, and anything else as `unknown`.
  */
 export function ocadoEditStatus(raw: unknown): Order['edit_status'] {
   const s = String(raw ?? '').toUpperCase();
@@ -671,7 +671,7 @@ export function ocadoEditStatus(raw: unknown): Order['edit_status'] {
   if (s === 'EDITABLE') return 'editable';
   if (s === 'EDIT_EXPIRED') return 'expired';
   if (s === 'NOT_EDITABLE') return 'not_editable';
-  if (/IN_EDIT|EDITING|IN_PROGRESS|AMEND/.test(s)) return 'editing';
+  if (/UNDER_EDIT|IN_EDIT|EDITING|IN_PROGRESS|AMEND/.test(s)) return 'editing';
   return 'unknown';
 }
 
